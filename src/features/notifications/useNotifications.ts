@@ -5,12 +5,10 @@ import { useQuery } from '@tanstack/solid-query'
 import {
   getDiscussionsWithNew,
   getEvents,
-  getMenuPolls,
   type Discussion,
-  type Event,
-  type Poll
+  type Event
 } from '../../lib/api'
-import { queryKeys } from '../../lib/queryClient'
+import { queryClient, queryKeys } from '../../lib/queryClient'
 import { useAuth } from '../../lib/auth'
 import {
   buildNotifications,
@@ -30,12 +28,42 @@ const [seenState, setSeenState] = createSignal<SeenState>(loadSeen(null))
 let seenUserId: number | null = null
 let seenBound = false
 
-/** Reloads the stored high-water marks when the signed-in account changes. */
+/** Reloads the stored acknowledged counters when the signed-in account changes. */
 function syncSeenUser(userId: number | null) {
   if (seenBound && seenUserId === userId) return
   seenBound = true
   seenUserId = userId
   setSeenState(loadSeen(userId))
+}
+
+function writeSeen(next: SeenState) {
+  setSeenState(next)
+  saveSeen(seenUserId, next)
+}
+
+/**
+ * Opening a discussion counts as reading it: its unread badge is dropped from the shared
+ * list cache immediately and the acknowledged counter is reset to 0 (the server resets
+ * its own counter on the visit, so anything it reports next is new). The caller refetches
+ * `discussions/withNew` in the background.
+ */
+export function markDiscussionRead(discussionId: number): void {
+  if (!(discussionId > 0)) return
+
+  const current = seenState()
+  const acknowledged = current.discussions[String(discussionId)]
+  if (acknowledged !== undefined && acknowledged !== 0) {
+    writeSeen({
+      ...current,
+      discussions: { ...current.discussions, [String(discussionId)]: 0 }
+    })
+  }
+
+  queryClient.setQueryData<Discussion[]>(queryKeys.discussionsWithNew(), old =>
+    old?.map(discussion =>
+      discussion.id === discussionId ? { ...discussion, newPosts: 0 } : discussion
+    )
+  )
 }
 
 export function useNotifications() {
@@ -46,10 +74,7 @@ export function useNotifications() {
   createEffect(() => syncSeenUser(userId()))
 
   const seen = seenState
-  const updateSeen = (next: SeenState) => {
-    setSeenState(next)
-    saveSeen(userId(), next)
-  }
+  const updateSeen = (next: SeenState) => writeSeen(next)
 
   const discussionsQuery = useQuery<Discussion[], Error>(() => ({
     queryKey: queryKeys.discussionsWithNew(),
@@ -68,14 +93,6 @@ export function useNotifications() {
     enabled: userId() !== null
   }))
 
-  const pollsQuery = useQuery<Poll[], Error>(() => ({
-    queryKey: queryKeys.menuPolls(),
-    queryFn: getMenuPolls,
-    staleTime: 1000 * 60,
-    refetchInterval: 1000 * 120,
-    enabled: userId() !== null
-  }))
-
   // First load: remember the newest event id instead of presenting the whole history.
   createEffect(() => {
     const list = eventsQuery.data
@@ -88,7 +105,6 @@ export function useNotifications() {
     buildNotifications({
       discussions: discussionsQuery.data ?? [],
       events: eventsQuery.data ?? [],
-      polls: pollsQuery.data ?? [],
       seen: seen(),
       meId: userId()
     })
@@ -98,7 +114,7 @@ export function useNotifications() {
 
   // Per-section totals for the navigation badges: everything the bell would list.
   const counts = createMemo<Record<NotificationKind, number>>(() => {
-    const byKind: Record<NotificationKind, number> = { discussion: 0, event: 0, poll: 0 }
+    const byKind: Record<NotificationKind, number> = { discussion: 0, event: 0 }
     for (const item of items()) byKind[item.kind] += 1
     return byKind
   })
@@ -108,14 +124,7 @@ export function useNotifications() {
 
     const discussionId = discussionIdOf(item)
     if (discussionId !== null) {
-      const discussion = (discussionsQuery.data ?? []).find(entry => entry.id === discussionId)
-      updateSeen({
-        ...current,
-        discussions: {
-          ...current.discussions,
-          [String(discussionId)]: discussion?.newPosts ?? 0
-        }
-      })
+      markDiscussionRead(discussionId)
       return
     }
 
@@ -140,7 +149,6 @@ export function useNotifications() {
   const refetch = () => {
     void discussionsQuery.refetch()
     void eventsQuery.refetch()
-    void pollsQuery.refetch()
   }
 
   return {

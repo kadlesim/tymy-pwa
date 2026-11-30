@@ -5,9 +5,11 @@
 
 import { tr } from './i18n'
 import { formatDisplayDate, formatDisplayTime } from './date-filters'
-import type { Discussion, Event, Poll } from './types'
+import type { Discussion, Event } from './types'
 
-export type NotificationKind = 'discussion' | 'event' | 'poll'
+// The bell only covers what the user can act on as a message: unread discussion posts
+// and new events. Polls are deliberately not part of the notification feed.
+export type NotificationKind = 'discussion' | 'event'
 
 export interface NotificationItem {
   id: string
@@ -21,7 +23,11 @@ export interface NotificationItem {
 
 export interface SeenState {
   version: 1
-  /** discussion id → number of posts already seen */
+  /**
+   * discussion id → the `newPosts` counter that was acknowledged as read.
+   * The server resets the counter when the discussion is visited, so a mark above the
+   * current count means the counter was reset and everything in it is new again.
+   */
   discussions: Record<string, number>
   /** highest event id that was present on the first run */
   lastEventId: number
@@ -60,18 +66,33 @@ export function saveSeen(userId: number | null, state: SeenState): void {
 interface BuildArgs {
   discussions: Discussion[]
   events: Event[]
-  polls: Poll[]
   seen: SeenState
   meId: number | null
 }
 
-export function buildNotifications({ discussions, events, polls, seen, meId }: BuildArgs): NotificationItem[] {
+/**
+ * Unread posts of one discussion, given the counter that was acknowledged as read.
+ * - no mark: the server's `newPosts` is the unread count
+ * - the counter grew: only the difference is new
+ * - the counter shrank: the server reset it after a visit, so all counted posts are new
+ * - unchanged: nothing new since it was acknowledged
+ */
+export function discussionUnread(
+  discussion: Discussion,
+  acknowledged: number | undefined
+): number {
+  if (discussion.newPosts <= 0) return 0
+  if (acknowledged === undefined) return discussion.newPosts
+  if (discussion.newPosts > acknowledged) return discussion.newPosts - acknowledged
+  if (discussion.newPosts < acknowledged) return discussion.newPosts
+  return 0
+}
+
+export function buildNotifications({ discussions, events, seen, meId }: BuildArgs): NotificationItem[] {
   const items: NotificationItem[] = []
 
   for (const discussion of discussions) {
-    if (discussion.newPosts <= 0) continue
-    const alreadySeen = seen.discussions[String(discussion.id)] ?? 0
-    const fresh = discussion.newPosts - alreadySeen
+    const fresh = discussionUnread(discussion, seen.discussions[String(discussion.id)])
     if (fresh <= 0) continue
     items.push({
       id: `discussion:${discussion.id}`,
@@ -106,23 +127,6 @@ export function buildNotifications({ discussions, events, polls, seen, meId }: B
         timestamp: event.created ?? event.startTime
       })
     }
-  }
-
-  const openPolls = polls
-    .filter(poll => poll.status === 'OPENED' && !poll.voted)
-    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
-    .slice(0, 5)
-
-  for (const poll of openPolls) {
-    items.push({
-      id: `poll:${poll.id}`,
-      kind: 'poll',
-      title: poll.caption,
-      subtitle: tr('Hlasujte v anketě'),
-      href: `/polls/${poll.id}`,
-      unread: false,
-      timestamp: poll.createdAt
-    })
   }
 
   return items

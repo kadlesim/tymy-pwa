@@ -20,6 +20,7 @@ import { tr } from '../../lib/i18n'
 import { parseApiDate } from '../../lib/date-filters'
 import { getLocale } from '../../lib/prefs'
 import { ICONS } from '../../lib/icons'
+import { markDiscussionRead } from '../notifications/useNotifications'
 import ChatMessage from './ChatMessage'
 
 // The API is newest-first: page 1 holds the *newest* posts (descending order) and the
@@ -161,6 +162,17 @@ export default function DiscussionDetailPage() {
   })
 
   const items = createMemo(() => toChatItems(messages()))
+
+  // Opening the conversation counts as reading it: the unread badge disappears from the
+  // list (and the bell / nav) immediately, while the server confirms in the background.
+  let clearedDiscussionId: number | null = null
+  createEffect(() => {
+    const info = discussion()
+    if (!info || clearedDiscussionId === info.id) return
+    clearedDiscussionId = info.id
+    markDiscussionRead(info.id)
+    void queryClient.invalidateQueries({ queryKey: queryKeys.discussionsWithNew() })
+  })
 
   // ---------- scrolling ----------
 

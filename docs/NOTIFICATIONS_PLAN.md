@@ -146,19 +146,23 @@ Same design as the first draft; now complementary to push (push has no history).
 
 | Type | Source | Rule | Link |
 |---|---|---|---|
-| `discussion` | `discussions/withNew` | `newPosts > 0` | `/discussions/{id}` |
+| `discussion` | `discussions/withNew` | unread posts (`newPosts` vs. the acknowledged counter) | `/discussions/{id}` |
 | `event` | `GET /events?order=created__desc&limit=20` | `created > eventsAt` and not mine | `/events/{id}` |
-| `poll` | `polls/menu` | `OPENED && !voted` (attention, not unread) or `createdAt > pollsAt` | `/polls/{id}` |
-| `attendance` | pending-events query | `closeTime - now < 48 h`, no own `preStatus`, max 3 | `/events/{id}` |
 
-Avoid `events/withMyAttendance` (heavy). Unread = discussion `newPosts` + unseen events +
-unseen polls; attendance items are "to do".
+Polls and attendance are **deliberately not part of the feed** (product decision
+2026-11-30): the bell and the section badges cover only events and discussions.
+
+Avoid `events/withMyAttendance` (heavy). Unread = discussion `newPosts` + unseen events.
 
 ### 4.2 State and hook
 
-`tymy:notifications:seen` (versioned): `eventsAt`, `pollsAt`, `discussions{id:ISO}`,
-`dismissed[]`. One module `src/lib/notifications.ts` + `useNotifications()` (60 s
-`refetchInterval`, reuses existing query keys). Pure `buildNotifications()` for unit tests.
+`tymy:notifications:seen` (versioned): `lastEventId`, `dismissedEvents[]`,
+`discussions{id: acknowledged newPosts counter}`. One module `src/lib/notifications.ts` +
+`useNotifications()` (60 s `refetchInterval`, reuses existing query keys). Pure
+`buildNotifications()` / `discussionUnread()` for unit tests. The server resets `newPosts`
+on a visit, so a mark above the current counter means the reset happened and the whole
+count is new again; opening a discussion resets the mark to 0 and clears the cached badge
+immediately (`markDiscussionRead()`).
 
 ### 4.3 UI
 

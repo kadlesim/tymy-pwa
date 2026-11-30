@@ -436,7 +436,6 @@ const EN: Record<string, string> = {
   'Server posílá notifikace pro nové příspěvky v diskuzích a pro nové nebo změněné události.':
     'The server sends notifications for new discussion posts and for new or rescheduled events.',
   '{n} nových příspěvků': '{n} new posts',
-  'Hlasujte v anketě': 'Vote in this poll',
 
   // API errors
   'Neplatná odpověď serveru': 'Invalid server response',

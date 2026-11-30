@@ -9,8 +9,7 @@ import { useNotifications } from './useNotifications'
 
 const KIND_ICON: Record<string, string> = {
   discussion: 'chat',
-  event: 'calendar',
-  poll: 'poll'
+  event: 'calendar'
 }
 
 export default function NotificationBell() {

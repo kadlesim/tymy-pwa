@@ -1,6 +1,6 @@
 # Project state — Tymy PWA
 
-_Last updated: 2026-11-24_
+_Last updated: 2026-11-30_
 
 Handoff notes so work can resume without re-discovering the backend or the
 earlier pitfalls. Keep this file current when significant things change.
@@ -29,10 +29,11 @@ State of the app (all working against **dev.tymy.cz** and **pd.tymy.cz**):
 - **Preferences**: dark mode, Czech/English UI and a larger text size — icons next to the
   bell on desktop, the same controls in the drawer on phones, plus Profile → Nastavení →
   Vzhled (§5).
-- **Notifications**: bell menu with a derived feed (new discussion posts, new events, polls
-  waiting for a vote) and **Web Push** — enable in Profile → Nastavení → Notifikace or from
-  the bell; the SW shows the notification and opens the mapped route; logging out
-  unsubscribes this browser. Plan and backend contract: `docs/NOTIFICATIONS_PLAN.md`.
+- **Notifications**: bell menu with a derived feed (new discussion posts and new events only —
+  polls are deliberately excluded) and **Web Push** — enable in Profile → Nastavení →
+  Notifikace or from the bell; the SW shows the notification and opens the mapped route;
+  logging out unsubscribes this browser. Plan and backend contract:
+  `docs/NOTIFICATIONS_PLAN.md`.
 - **Team selection** before login (`/team`, only until a team is stored — afterwards an
   expired/absent session goes straight to `/login`), **remembered login** (prefilled
   username + password, `Zapamatovat mě`), **central session validation** (§5).
@@ -410,14 +411,24 @@ Config: `vite.config.ts` (proxy + PWA), `tailwind.config.cjs`, `postcss.config.c
   API allows reading the user at all.
 - **Notifications** (bell in the header, `features/notifications/`):
   - Derived feed, because the server has no notification feed: unread discussions
-    (`discussions/withNew`, unread = `newPosts` above a per-discussion high-water mark),
-    events created since the stored `lastEventId` (`GET /events?order=id&limit=20`, own
-    creations excluded) and open polls not voted in (attention items, not counted in the
-    badge). Attendance reminders are **not** included.
-  - Seen state: `tymy:notifications:seen:{userId}` = `{discussions: {id: newPosts},
+    (`discussions/withNew`) and events created since the stored `lastEventId`
+    (`GET /events?order=id&limit=20`, own creations excluded). **Only these two kinds** —
+    polls and attendance reminders are not in the feed, and Ankety carries no nav badge.
+  - Seen state: `tymy:notifications:seen:{userId}` = `{discussions: {id: acknowledged},
     lastEventId, dismissedEvents[]}`. The first run stores the newest event id instead of
     flooding the menu; badge = unread discussions + unseen events; "mark all read" bumps the
-    high-water marks. Queries poll 60/120 s and reuse existing query keys.
+    marks. Queries poll 60/120 s and reuse existing query keys.
+  - The `discussions` mark is the **server `newPosts` counter at the moment it was
+    acknowledged** (`discussionUnread()` in `lib/notifications.ts`): a counter above the mark
+    yields only the difference, a counter below the mark means the server reset it after a
+    visit (so everything counted is new), and an equal counter means nothing new. Never store
+    a plain high-water mark — it used to suppress every later notification for that
+    discussion (`newPosts` resets to 0 on a visit).
+  - **Opening a discussion clears its unread immediately**: `markDiscussionRead()` (exported
+    from `useNotifications`) patches `discussionsWithNew` in the shared cache, resets the
+    acknowledged counter to 0 and the detail page refetches the list in the background. The
+    list badge, bell item and Chat nav badge all disappear on open instead of waiting for the
+    60 s poll.
   - **Web Push** uses the existing server: VAPID public key (same on dev/pd),
     `POST /api/push-notification` with the raw subscription JSON, payload
     `{title, message, image?, url?}`. The subscription is created from the page (a SW cannot
@@ -434,8 +445,7 @@ Config: `vite.config.ts` (proxy + PWA), `tailwind.config.cjs`, `postcss.config.c
   - Server triggers: new discussion posts and event create/time-change/delete, never the
     author; no read state, badge or per-user preferences server-side.
   - **Section badges**: the same feed is counted per kind, so the matching nav entry is
-    badged — Chat (unread discussion posts), Události (new events) and Ankety (open polls
-    waiting for a vote, which the bell badge itself does not count). Badges show in the
+    badged — Chat (unread discussion posts) and Události (new events). Badges show in the
     mobile bottom bar and in the drawer; counts are capped at `99+`. The `seen` state lives
     in module scope in `useNotifications`, so marking something read in the bell clears the
     nav badges immediately (both hook instances share one signal).
@@ -619,6 +629,25 @@ smoke test confirmed:
 - Not exercised live: a real login through the new "remember" path (needs the test
   account) and the logout button (same redirect logic as the guard).
 
+### 2026-11-30 — notifications limited to events + discussions, read-on-open
+
+- Feed narrowed to **events and discussions only**: the `poll` kind, the `polls/menu`
+  query in `useNotifications`, the poll row in the bell and the **Ankety nav badge** are
+  gone (the polls page itself is unchanged). Removed the now-unused
+  "Hlasujte v anketě" string.
+- Fixed the reason later unread posts never notified: the stored `discussions` mark is the
+  server `newPosts` counter at acknowledgement time, and the counter resets to 0 on a
+  visit. `discussionUnread()` now returns the difference when the counter grew, the whole
+  count when it shrank (the reset happened) and 0 when unchanged — so every discussion with
+  unread posts is listed in the bell and badged in Chat.
+- Opening a discussion clears its unread **immediately**: `markDiscussionRead()` patches
+  the shared `discussions/withNew` cache and resets the mark to 0, and
+  `DiscussionDetailPage` refetches the list in the background, so the list badge, bell item
+  and Chat nav badge no longer linger for up to 60 s.
+- `npm run typecheck` and `npm run build` clean. Not exercised against the live API (needs
+  a second account to create unread posts); the logic is covered by the documented counter
+  semantics.
+
 ---
 
 ## 7. Open items / next steps (priority order)
@@ -773,6 +802,10 @@ npm run icons      # regenerate PWA icons + favicons from logo2.png (sharp)
   `refetchOnMount: false`** — an RSVP on a detail page left the cached pending badge stale.
   Patch shared caches inside the mutation and set `refetchOnMount: 'always'` on list queries
   that must reflect changes made elsewhere.
+- **`newPosts` is a counter, not a total**: the server resets it to 0 when a discussion is
+  visited, so a stored high-water mark must never be subtracted blindly. Compare with
+  `discussionUnread()` (counter grew → difference, counter shrank → the reset happened and
+  all counted posts are new) and reset the mark to 0 when the discussion is opened.
 - **The app scrolls the document, not `.app-main`** (the element grows with its content),
   so scroll-driven UI listens to `window`. The mobile bottom bar hides on down-scroll
   (> 8 px) and returns on up-scroll; it resets on route change.

@@ -27,7 +27,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { path: '/events', label: 'Události', icon: 'calendar', primary: true, notifications: 'event' },
   { path: '/discussions', label: 'Chat', icon: 'chat', primary: true, notifications: 'discussion' },
-  { path: '/polls', label: 'Ankety', icon: 'poll', primary: true, notifications: 'poll' },
+  { path: '/polls', label: 'Ankety', icon: 'poll', primary: true },
   { path: '/users', label: 'Tým', icon: 'users', primary: true },
   { path: '/files', label: 'Soubory', icon: 'files' },
   { path: '/reports', label: 'Reporty', icon: 'reports' },
@@ -88,8 +88,8 @@ export default function Layout(props: LayoutProps) {
   const visibleNavItems = createMemo(() => (auth().user ? NAV_ITEMS : []))
   const bottomNavItems = createMemo(() => visibleNavItems().filter(item => item.primary))
 
-  // Badge per section: everything the bell lists for that kind (unread posts, new events,
-  // open polls waiting for a vote).
+  // Badge per section: everything the bell lists for that kind (unread discussion posts,
+  // new events). Polls are not part of the notification feed.
   const navBadge = (item: NavItem) => (item.notifications ? counts()[item.notifications] : 0)
 
   createEffect(() => {
