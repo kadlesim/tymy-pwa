@@ -10,9 +10,14 @@ earlier pitfalls. Keep this file current when significant things change.
 ## 0. Where we left off (resume here)
 
 **Everything below is committed and pushed; the working tree is clean.**
-Latest commit (2026-11-19): remembered login ("Zapamatovat mě"), no `/team` step once a
-team is stored, and the login card with the app logo + team heading (§5, §6).
-Remote: `github.com/kadlesim/tymy-pwa`, `master` in sync with `origin/master`.
+Latest commit (2026-11-30): notifications narrowed to **events + discussions only**
+(no polls anywhere, no Ankety badge), a fix so unread posts keep notifying after the
+server resets its `newPosts` counter, and unread cleared **immediately** when a discussion
+is opened (list badge, bell item and Chat nav badge) with a background refetch (§5, §6).
+Previous: remembered login ("Zapamatovat mě"), no `/team` step once a team is stored, and
+the login card with the app logo + team heading (§5, §6).
+Remote: `github.com/kadlesim/tymy-pwa`, `master` in sync with `origin/master`
+(`e35972b`).
 
 State of the app (all working against **dev.tymy.cz** and **pd.tymy.cz**):
 
